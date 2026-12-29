@@ -2218,6 +2218,18 @@ uint64_t RCDuoRemoteLookupSelector(RCDuoRemoteContext *remote,
     return RCDuoSelector(remote->signer, name);
 }
 
+uint64_t RCDuoRemoteLookupSymbol(RCDuoRemoteContext *remote,
+                                 const char *name) {
+    if (!remote || !remote->signer || !name) return 0;
+    void *symbol = dlsym(RTLD_DEFAULT, name);
+    if (!symbol) return 0;
+    uint64_t target = 0;
+    (void)RCDuoTranslateSharedCacheAddress(
+        remote->signer, (uint64_t)(uintptr_t)symbol, YES,
+        &target, NULL, [NSString stringWithFormat:@"symbol:%s", name]);
+    return target;
+}
+
 uint64_t RCDuoRemoteAllocBuffer(RCDuoRemoteContext *remote, size_t size,
                                 NSError **error) {
     if (!remote || !remote->signer || !remote->mallocFn || !size) return 0;

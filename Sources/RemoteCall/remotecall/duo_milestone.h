@@ -42,6 +42,12 @@ FOUNDATION_EXPORT uint64_t RCDuoRemoteLookupClass(
     RCDuoRemoteContext *remote, const char *name);
 FOUNDATION_EXPORT uint64_t RCDuoRemoteLookupSelector(
     RCDuoRemoteContext *remote, const char *name);
+// Resolves a shared-cache symbol locally and translates its address into
+// SpringBoard. Use this for data symbols (e.g. _dispatch_main_q) instead of
+// remote-calling dlsym: libdyld's image slide does not match the shared-cache
+// slide, so translating the local dlsym function itself fails validation.
+FOUNDATION_EXPORT uint64_t RCDuoRemoteLookupSymbol(
+    RCDuoRemoteContext *remote, const char *name);
 FOUNDATION_EXPORT uint64_t RCDuoRemoteCreateString(
     RCDuoRemoteContext *remote, const char *utf8, NSError **error);
 FOUNDATION_EXPORT uint64_t RCDuoRemoteAllocBuffer(

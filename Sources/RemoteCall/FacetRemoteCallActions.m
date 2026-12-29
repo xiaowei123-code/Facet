@@ -51,22 +51,17 @@ static BOOL FacetRCRequire(uint64_t value, const char *what,
     return NO;
 }
 
-// Resolve a shared-cache symbol inside SpringBoard with its own dlsym.
+// Resolve a shared-cache symbol locally and translate its address into
+// SpringBoard. Do not remote-call dlsym for this: translating the local
+// dlsym function itself fails the shared-cache slide validation because
+// libdyld's image slide differs from the shared-cache slide, which left the
+// second ticker uninstalled and the status-bar seconds frozen at :00.
 static uint64_t FacetRCRemoteSymbol(RCDuoRemoteContext *remote,
                                     const char *name, NSError **error) {
-    uint64_t ns = RCDuoRemoteCreateString(remote, name, error);
-    if (!ns) return 0;
-    uint64_t cstr = 0;
-    if (!FacetRCMsg(remote, ns, "UTF8String", 0, 0, 0, 0, &cstr, error) ||
-        !cstr) return 0;
-    uint64_t args[2] = {(uint64_t)(intptr_t)RTLD_DEFAULT, cstr};
-    uint64_t symbol = 0;
-    if (!FacetRCCall(remote, "dlsym", args, 2, &symbol, error) || !symbol) {
-        if (error && !*error) {
-            *error = FacetRCActionError([NSString stringWithFormat:
-                @"SpringBoard symbol %s was unavailable", name]);
-        }
-        return 0;
+    uint64_t symbol = RCDuoRemoteLookupSymbol(remote, name);
+    if (!symbol && error) {
+        *error = FacetRCActionError([NSString stringWithFormat:
+            @"SpringBoard symbol %s was unavailable", name]);
     }
     return symbol;
 }
@@ -153,6 +148,30 @@ BOOL FacetRCActionStatusBarTimeFormat(RCDuoRemoteContext *remote,
             @"SpringBoard statusBarStateAggregator was unavailable");
         return NO;
     }
+    uint64_t update = FacetRCSel(remote, "_updateTimeItems");
+    if (!update) {
+        if (error) *error = FacetRCActionError(
+            @"SpringBoard _updateTimeItems selector was unavailable");
+        return NO;
+    }
+
+    // SpringBoard only refreshes its status-bar clock once a minute. A format
+    // containing seconds therefore stays static until the minute changes;
+    // refresh the time items from a 1-second GCD timer on SpringBoard's main
+    // queue so the seconds actually tick. Install the ticker before changing
+    // the format so a failure here does not leave a frozen ":00" behind.
+    BOOL hasSeconds = [format rangeOfString:@"s"].location != NSNotFound ||
+                      [format rangeOfString:@"S"].location != NSNotFound;
+    if (hasSeconds) {
+        NSError *tickerError = nil;
+        if (!FacetRCInstallSecondTicker(remote, aggregator, update,
+                                        &tickerError)) {
+            if (error) *error = tickerError ?: FacetRCActionError(
+                @"SpringBoard second-ticker installation failed");
+            return NO;
+        }
+    }
+
     uint64_t key = RCDuoRemoteCreateString(remote,
                                            "_timeItemDateFormatter", error);
     uint64_t formatter = 0;
@@ -168,31 +187,9 @@ BOOL FacetRCActionStatusBarTimeFormat(RCDuoRemoteContext *remote,
         shortFormatter)
         (void)FacetRCMsg(remote, shortFormatter, "setDateFormat:", fmt, 0, 0,
                          0, NULL, error);
-    uint64_t update = FacetRCSel(remote, "_updateTimeItems");
-    if (!update) {
-        if (error) *error = FacetRCActionError(
-            @"SpringBoard _updateTimeItems selector was unavailable");
-        return NO;
-    }
     (void)FacetRCMsg(remote, aggregator,
                      "performSelectorOnMainThread:withObject:waitUntilDone:",
                      update, 0, 0, 0, NULL, error);
-
-    // SpringBoard only refreshes its status-bar clock once a minute. A format
-    // containing seconds therefore stays static until the minute changes;
-    // refresh the time items from a 1-second GCD timer on SpringBoard's main
-    // queue so the seconds actually tick.
-    BOOL hasSeconds = [format rangeOfString:@"s"].location != NSNotFound ||
-                      [format rangeOfString:@"S"].location != NSNotFound;
-    if (hasSeconds) {
-        NSError *tickerError = nil;
-        if (!FacetRCInstallSecondTicker(remote, aggregator, update,
-                                        &tickerError)) {
-            if (error) *error = tickerError ?: FacetRCActionError(
-                @"SpringBoard second-ticker installation failed");
-            return NO;
-        }
-    }
     return YES;
 }
 
