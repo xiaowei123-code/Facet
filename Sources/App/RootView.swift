@@ -13,8 +13,8 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            NavigationStack { ToolsView() }
-                .tabItem { Label(L("Tools"), systemImage: "square.grid.2x2") }
+            NavigationStack { SystemFontTool() }
+                .tabItem { Label("字体", systemImage: "textformat") }
                 .tag(0)
             NavigationStack { BackupsView() }
                 .tabItem { Label(L("Backups"), systemImage: "clock.arrow.circlepath") }
