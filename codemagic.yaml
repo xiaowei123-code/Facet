@@ -1,0 +1,31 @@
+workflows:
+  font-only-ipa:
+    name: Font-only IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install tools
+        script: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          brew list ldid >/dev/null 2>&1 || brew install ldid
+      - name: Generate Xcode project
+        script: xcodegen generate --spec project.yml
+      - name: Build unsigned IPA and tipa
+        script: |
+          set -e
+          xcodebuild -project Facet.xcodeproj -scheme Facet \
+            -configuration Release -sdk iphoneos ARCHS=arm64e \
+            CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR="$PWD/build/products" build
+          mkdir -p build/ipa/Payload build/tipa/Payload
+          cp -R build/products/Facet.app build/ipa/Payload/
+          (cd build/ipa && zip -qr ../FontOnly.ipa Payload)
+          cp -R build/products/Facet.app build/tipa/Payload/
+          ldid -SFacet.tipa.entitlements build/tipa/Payload/Facet.app/Facet
+          (cd build/tipa && zip -qr ../FontOnly.tipa Payload)
+          ls -lh build/FontOnly.ipa build/FontOnly.tipa
+    artifacts:
+      - build/FontOnly.ipa
+      - build/FontOnly.tipa
